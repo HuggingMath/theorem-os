@@ -24,7 +24,7 @@ const check: WebPrecheckRunner = async input => !input.candidateTarget ? { outpu
   : { output: JSON.stringify({ severity: 'error', pos: { line: 4, column: 2 }, data: 'simp made no progress' }), exitCode: 1, timedOut: false };
 const runner: WebRunner & { check: WebPrecheckRunner } = {
   async readiness() { return { ready: true, message: 'ready' }; },
-  async run(_value: WorkerInput, send: (message: WorkerMessage) => void) { send({ type: 'result', result: { status: 'evaluated_failed', report: {} } }); },
+  async run(_value: WorkerInput, send: (message: WorkerMessage) => void) { send({ type: 'result', result: { status: 'evaluated_failed', proof: '', report: {} } }); },
   check };
 const reservation = net.createServer();
 await new Promise<void>(resolve => reservation.listen(0, '127.0.0.1', resolve));
