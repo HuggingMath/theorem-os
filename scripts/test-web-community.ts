@@ -66,6 +66,7 @@ try {
     await page.waitForSelector('[data-community]');
     await act?.(page);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `Overflow: ${label}`);
+    await page.evaluate(() => scrollTo(0, 0)); // a fixed skip link parked above a scrolled viewport would otherwise land inside the full-page capture
     await page.screenshot({ path: path.join(output, `${label}.png`), fullPage: true });
     await context.close();
   };

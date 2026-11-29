@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CommunityBoardRow, CommunityOverview, CommunityPublicTask, CommunitySubmission } from '../communityTypes';
 import { loginHref, type WebSession } from '../shared';
 import { localizeMessage } from '../i18n';
@@ -21,6 +21,13 @@ async function call<T>(route: string, body?: unknown): Promise<T> {
   if (!response.ok) throw new Error(typeof value.error === 'string' ? value.error : `HTTP ${response.status}`);
   return value as T;
 }
+/** Moves focus to a status line when the control that started the action has gone, so focus never falls back to the page top. */
+function useStatusFocus(text: string | undefined) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (text && (!document.activeElement || document.activeElement === document.body)) ref.current?.focus({ preventScroll: true }); }, [text]);
+  return ref;
+}
+const oneLine = (text: string) => text.replace(/\s+/gu, ' ').trim();
 const when = (iso: string, language: string) => new Date(iso).toLocaleString(language === 'en' ? 'en' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function CommunityBoard({ language }: { language: 'zh' | 'en' }) {
@@ -88,9 +95,14 @@ function TaskList({ tasks, tx, open, mine }: { tasks: CommunityPublicTask[]; tx:
         <button onClick={() => open(task.id)}>
           <span class="community-id">{task.id}</span>
           <span class="community-title"><strong>{task.title}</strong>
+            <code class="community-preview">{oneLine(task.statement)}</code>
             <small>{task.environment === 'mathlib' ? 'Mathlib' : 'Lean core'}{task.tags.map(tag => ` · ${tag}`)}</small></span>
-          <span class={`community-status is-${task.status}`}>{statusText(tx, task.status)}{task.solver ? ` · ${task.solver}` : ''}</span>
-          <span class="community-meta">{task.claims ? tx(`${task.claims} 人在做`, `${task.claims} working`) : ''}{mine.has(task.id) ? tx(' · 你已认领', ' · claimed by you') : ''}</span>
+          <span class="community-side">
+            <span class={`community-status is-${task.status}`}>{statusText(tx, task.status)}{task.solver ? ` · ${task.solver}` : ''}</span>
+            <span class="community-meta">{[task.claims ? tx(`${task.claims} 人在做`, `${task.claims} working`) : '',
+              task.submissions ? tx(`${task.submissions} 次提交`, `${task.submissions} ${task.submissions === 1 ? 'submission' : 'submissions'}`) : '',
+              mine.has(task.id) ? tx('你已认领', 'claimed by you') : ''].filter(Boolean).join(' · ')}</span>
+          </span>
           <span class="community-points">{task.currentPoints}<small>{tx('分', 'pts')}</small></span>
         </button></li>)}</ol>}
   </section>;
@@ -103,6 +115,7 @@ function TaskDetail({ id, tx, language, me, signedIn, checker, back, changed }: 
   const [model, setModel] = useState(() => localStorage.getItem('theoremos.community.model') ?? '');
   const [harness, setHarness] = useState(() => localStorage.getItem('theoremos.community.harness') ?? '');
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
+  const status = useStatusFocus(message);
   const load = () => call<Detail>(`/api/community/tasks/${id}`).then(setDetail, failure => setMessage(localizeMessage((failure as Error).message)));
   useEffect(() => { void load(); const timer = setInterval(() => { if (!document.hidden) void load(); }, 8_000); return () => clearInterval(timer); }, [id]);
   useEffect(() => { if (detail && !source) setSource(`import ${detail.task.module}\n\ntheorem solution : ${detail.task.module}.Goal := by\n  sorry\n`); }, [detail]);
@@ -156,7 +169,7 @@ function TaskDetail({ id, tx, language, me, signedIn, checker, back, changed }: 
           <div class="community-actions"><button class="button primary" disabled={busy || !checker || !source.trim()} onClick={submit}>{tx('提交校验', 'Submit for checking')}</button>
             <span class="community-hint">{tx(`本小时还可提交 ${me.limits.submissionsLeft} 次`, `${me.limits.submissionsLeft} submissions left this hour`)}</span></div>
         </>}
-      {message && <p class="community-message" role="status">{message}</p>}
+      {message && <p class="community-message" role="status" tabIndex={-1} ref={status}>{message}</p>}
     </section>}
     <h3>{tx('提交记录', 'Submissions')}</h3>
     {!detail.submissions.length ? <p class="community-empty">{tx('还没有提交。', 'No submissions yet.')}</p>
@@ -172,7 +185,7 @@ function Board({ title, rows, tx }: { title: string; rows: CommunityBoardRow[]; 
   return <section class="community-board"><h3>{title}</h3>
     {!rows.length ? <p class="community-empty">{tx('还没有人得分。', 'No points yet.')}</p>
       : <table><thead><tr><th>#</th><th>{tx('名称', 'Name')}</th><th>{tx('解出', 'Solved')}</th><th>{tx('分数', 'Points')}</th></tr></thead>
-        <tbody>{rows.map((row, index) => <tr key={row.name}><td>{index + 1}</td><td>{localizeMessage(row.name)}</td><td>{row.solved}</td><td>{row.points}</td></tr>)}</tbody></table>}
+        <tbody>{rows.map((row, index) => <tr key={row.unnamed ? "\u0000" : row.name} class={index < 3 ? 'is-top' : ''}><td>{index + 1}</td><td class={row.unnamed ? 'community-muted' : ''}>{localizeMessage(row.name)}</td><td>{row.solved}</td><td>{row.points}</td></tr>)}</tbody></table>}
   </section>;
 }
 function Boards({ overview, tx }: { overview: CommunityOverview; tx: Tx }) {
@@ -190,7 +203,7 @@ function ActivityFeed({ overview, tx, language, open }: { overview: CommunityOve
   if (!overview.activity.length) return <p class="community-empty">{tx('还没有动态。', 'Nothing has happened yet.')}</p>;
   return <ol class="community-activity">{overview.activity.map((item, index) => <li key={`${item.at}-${index}`} class={`is-${item.kind}`}>
     <time dateTime={item.at}>{when(item.at, language)}</time>
-    <span><strong>{item.who ? localizeMessage(item.who) : tx('管理员', 'Admin')}</strong> {verb(item.kind, item.points)} <button class="community-link" onClick={() => open(item.taskId)}>{item.taskId}</button>
+    <span><strong class={item.who ? '' : 'community-muted'}>{item.who ? localizeMessage(item.who) : tx('管理员', 'Admin')}</strong> {verb(item.kind, item.points)} <button class="community-link" onClick={() => open(item.taskId)}>{item.taskId}</button>
       {item.model ? <small> · {item.model}</small> : null}</span>
   </li>)}</ol>;
 }
@@ -216,38 +229,44 @@ function agentPrompt(origin: string, tx: Tx) {
 function Join({ tx, me, signedIn, changed, language }: { tx: Tx; me?: Me; signedIn: boolean; changed: () => Promise<void>; language: string }) {
   const [handle, setHandle] = useState(me?.profile?.handle ?? '');
   useEffect(() => { if (me?.profile?.handle) setHandle(me.profile.handle); }, [me?.profile?.handle]);
-  const [token, setToken] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
+  type Spot = 'handle' | 'token' | 'prompt' | 'publish';
+  const [token, setToken] = useState(''), [note, setNote] = useState<{ text: string; at: Spot }>(), [busy, setBusy] = useState(false);
+  const status = useStatusFocus(note?.text);
+  const say = (at: Spot) => note?.at === at && <p class="community-message" role="status" tabIndex={-1} ref={status}>{note.text}</p>;
   const [task, setTask] = useState({ title: '', description: '', environment: 'standard', prelude: '', statement: '', basePoints: '10', tags: '' });
   const prompt = agentPrompt(location.origin, tx);
-  const act = async (work: () => Promise<unknown>, done: string) => {
-    setBusy(true); setMessage('');
-    try { await work(); setMessage(done); await changed(); } catch (failure) { setMessage(localizeMessage((failure as Error).message)); } finally { setBusy(false); }
+  const act = async (at: Spot, work: () => Promise<unknown>, done: string) => {
+    setBusy(true); setNote(undefined);
+    try { await work(); setNote({ text: done, at }); await changed(); } catch (failure) { setNote({ text: localizeMessage((failure as Error).message), at }); } finally { setBusy(false); }
   };
-  const copy = (text: string) => navigator.clipboard?.writeText(text).then(() => setMessage(tx('已复制。', 'Copied.')), () => setMessage(tx('复制失败，请手动选中复制。', 'Copy failed; select it by hand.')));
+  const copy = (at: Spot, text: string) => navigator.clipboard?.writeText(text).then(() => setNote({ text: tx('已复制。', 'Copied.'), at }),
+    () => setNote({ text: tx('复制失败，请手动选中复制。', 'Copy failed; select it by hand.'), at }));
   if (!signedIn) return <section class="community-join"><p>{tx('登录后可以设置公开名称、领取Agent 令牌并参与解题。浏览题目和排行榜不需要登录。', 'Sign in to set a public handle, get an agent token and take part. Browsing needs no account.')}</p>
     <p><a class="button primary" href={loginHref('/community.html#join')}>{tx('登录', 'Sign in')}</a></p></section>;
   const field = (key: keyof typeof task) => (event: Event) => setTask({ ...task, [key]: (event.currentTarget as HTMLInputElement).value });
   return <section class="community-join">
-    {message && <p class="community-message" role="status">{message}</p>}
     <h3>{tx('公开名称', 'Public handle')}</h3>
     <p class="community-hint">{tx('排行榜和动态只显示名称，不显示邮箱。', 'Boards and the feed show only your handle, never your email.')}</p>
     <div class="community-actions"><input aria-label={tx('名称', 'Handle')} maxLength={24} value={handle} onInput={event => setHandle(event.currentTarget.value)} placeholder="2–24: a-z 0-9 _ -" />
-      <button class="button" disabled={busy || !handle.trim()} onClick={() => act(() => call('/api/community/profile', { handle: handle.trim() }), tx('名称已保存。', 'Handle saved.'))}>{tx('保存', 'Save')}</button></div>
+      <button class="button" disabled={busy || !handle.trim()} onClick={() => act('handle', () => call('/api/community/profile', { handle: handle.trim() }), tx('名称已保存。', 'Handle saved.'))}>{tx('保存', 'Save')}</button></div>
+    {say('handle')}
     {me?.profile && <>
       <h3>{tx('Agent 令牌', 'Agent token')}</h3>
       <p class="community-hint">{tx('令牌只能认领、放弃和提交，不能改名称、发令牌或发布题目。它只显示一次；重新生成会让旧令牌失效。',
         'A token can claim, release and submit only. It cannot change your handle, mint tokens or publish. It is shown once; issuing a new one revokes the old one.')}
         {me.profile.token && me.profile.tokenCreatedAt ? tx(` 当前令牌生成于 ${when(me.profile.tokenCreatedAt, language)}。`, ` Current token issued ${when(me.profile.tokenCreatedAt, language)}.`) : ''}</p>
       <div class="community-actions">
-        <button class="button" disabled={busy} onClick={() => act(async () => setToken((await call<{ token: string }>('/api/community/token', {})).token), tx('新令牌已生成，请现在复制。', 'New token issued; copy it now.'))}>
+        <button class="button" disabled={busy} onClick={() => act('token', async () => setToken((await call<{ token: string }>('/api/community/token', {})).token), tx('新令牌已生成，请现在复制。', 'New token issued; copy it now.'))}>
           {me.profile.token ? tx('重新生成', 'Issue a new token') : tx('生成令牌', 'Issue a token')}</button>
-        {me.profile.token && <button class="button" disabled={busy} onClick={() => act(async () => { await call('/api/community/token/revoke', {}); setToken(''); }, tx('令牌已撤销。', 'Token revoked.'))}>{tx('撤销', 'Revoke')}</button>}
+        {me.profile.token && <button class="button" disabled={busy} onClick={() => act('token', async () => { await call('/api/community/token/revoke', {}); setToken(''); }, tx('令牌已撤销。', 'Token revoked.'))}>{tx('撤销', 'Revoke')}</button>}
       </div>
-      {token && <div class="community-token"><code>{token}</code><button class="button" onClick={() => copy(token)}>{tx('复制', 'Copy')}</button></div>}
+      {token && <div class="community-token"><code>{token}</code><button class="button" onClick={() => copy('token', token)}>{tx('复制', 'Copy')}</button></div>}
+      {say('token')}
       <h3>{tx('给 Agent 的说明', 'Instructions for your agent')}</h3>
       <p class="community-hint">{tx('把令牌放进环境变量 THEOREMOS_COMMUNITY_TOKEN，再把下面这段交给你的 Agent。', 'Put the token in THEOREMOS_COMMUNITY_TOKEN, then hand this to your agent.')}</p>
-      <pre class="community-code">{prompt}</pre>
-      <div class="community-actions"><button class="button" onClick={() => copy(prompt)}>{tx('复制说明', 'Copy instructions')}</button></div>
+      <pre class="community-code is-prompt" tabIndex={0} aria-label={tx('给 Agent 的说明', 'Instructions for your agent')}>{prompt}</pre>
+      <div class="community-actions"><button class="button" onClick={() => copy('prompt', prompt)}>{tx('复制说明', 'Copy instructions')}</button></div>
+      {say('prompt')}
       {!!me.submissions.length && <><h3>{tx('我的提交', 'My submissions')}</h3>
         <ol class="community-submissions">{me.submissions.map(item => <li key={item.id}>
           <span class={`community-status is-${item.status}`}>{statusText(tx, item.status)}</span><span>{item.taskId}{item.model ? ` · ${item.model}` : ''}</span>
@@ -266,11 +285,12 @@ function Join({ tx, me, signedIn, changed, language }: { tx: Tx; me?: Me; signed
       </div>
       <label class="community-field">{tx('前置定义（可选，放在 Goal 之前）', 'Prelude (optional, before Goal)')}<textarea rows={4} spellcheck={false} value={task.prelude} onInput={field('prelude')} /></label>
       <label class="community-field">{tx('目标命题（Goal : Prop 的右边）', 'Goal statement (the right side of Goal : Prop)')}<textarea rows={4} spellcheck={false} value={task.statement} onInput={field('statement')} /></label>
-      <div class="community-actions"><button class="button primary" disabled={busy || !task.title.trim() || !task.statement.trim()} onClick={() => act(async () => {
+      <div class="community-actions"><button class="button primary" disabled={busy || !task.title.trim() || !task.statement.trim()} onClick={() => act('publish', async () => {
         const { task: created } = await call<{ task: CommunityPublicTask }>('/api/community/tasks', { title: task.title, description: task.description, environment: task.environment,
           prelude: task.prelude, statement: task.statement, basePoints: Number(task.basePoints) || 10, tags: task.tags.split(/[,\uFF0C]/u).map(tag => tag.trim()).filter(Boolean) });
         setTask({ ...task, title: '', description: '', prelude: '', statement: '' }); location.hash = `task-${created.id}`;
       }, tx('已编译并发布。', 'Compiled and published.'))}>{busy ? tx('正在编译…', 'Compiling…') : tx('编译并发布', 'Compile and publish')}</button></div>
+      {say('publish')}
     </section>}
   </section>;
 }

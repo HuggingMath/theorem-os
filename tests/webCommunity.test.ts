@@ -107,6 +107,16 @@ describe('community service', () => {
     expect(JSON.stringify(overview)).not.toContain(alice.key);
   });
 
+  it('keeps blank self-reports apart from a model literally named like the placeholder', async () => {
+    const { community } = setup();
+    for (let index = 0; index < 3; index++) await publish(community);
+    community.submit(alice, { taskId: 'T1', source: good('T1') });
+    community.submit(alice, { taskId: 'T2', source: good('T2') });
+    community.submit(bob, { taskId: 'T3', source: good('T3'), model: '未填写' });
+    await community.settled();
+    expect(community.overview().models).toEqual([{ name: '未填写', points: 10, solved: 2, unnamed: true }, { name: '未填写', points: 5, solved: 1 }]);
+  });
+
   it('limits claims and pending work, and needs a public handle first', async () => {
     const storage = new WebStorage(), seeded = setup(storage).community;
     for (let index = 0; index < 5; index++) await seeded.createTask(admin, { title: `t${index}`, environment: 'standard', statement: 'True' });

@@ -12,7 +12,8 @@ export type CommunityActivity = { at: string; kind: 'published' | 'claimed' | 'r
   taskId: string; submissionId?: string; points?: number; model?: string; harness?: string };
 export type CommunityPublicTask = Omit<CommunityTask, 'solvedBy' | 'solution'> & { currentPoints: number;
   solver?: string; solutionId?: string; claims: number };
-export type CommunityBoardRow = { name: string; points: number; solved: number };
+/** `unnamed` marks the row that collects solves whose model or harness was left blank. */
+export type CommunityBoardRow = { name: string; points: number; solved: number; unnamed?: true };
 export type CommunityOverview = { tasks: CommunityPublicTask[]; people: CommunityBoardRow[]; models: CommunityBoardRow[];
   harnesses: CommunityBoardRow[]; activity: (Omit<CommunityActivity, 'owner'> & { who?: string })[];
   totals: { tasks: number; open: number; solved: number; submissions: number; people: number }; checker: boolean };

@@ -148,9 +148,9 @@ export class WebCommunity {
     const board = (pick: (task: CommunityTask) => string | undefined) => {
       const rows = new Map<string, CommunityBoardRow>();
       for (const task of solved) {
-        const name = pick(task) || '未填写';
-        const row = rows.get(name) ?? { name, points: 0, solved: 0 };
-        row.points += task.points ?? 0; row.solved++; rows.set(name, row);
+        const picked = pick(task) ?? '';  // the blank key keeps a self-reported name that reads like the placeholder in its own row
+        const row = rows.get(picked) ?? (picked ? { name: picked, points: 0, solved: 0 } : { name: '未填写', points: 0, solved: 0, unnamed: true as const });
+        row.points += task.points ?? 0; row.solved++; rows.set(picked, row);
       }
       return [...rows.values()].sort((a, b) => b.points - a.points || b.solved - a.solved || a.name.localeCompare(b.name)).slice(0, 50);
     };
