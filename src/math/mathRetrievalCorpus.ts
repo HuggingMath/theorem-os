@@ -626,7 +626,7 @@ function goalRanker(goal: string) {
           if (type.kind === 'named' && other.kind === 'named') return type.name === other.name ? 2 : -4;
           return 0;
         }) : [];
-        const typeScore = typeScores.reduce((sum, score) => sum + score, 0);
+        const typeScore = typeScores.reduce<number>((sum, score) => sum + score, 0);
         // A visible premise is positive evidence, while other premises may still be provable.
         const premiseScore = strength && form.premises.size && typeScores.every(score => score >= 0)
           ? 12 * Math.min(2, matchedGoalPremises(boundedHeader, candidate.locals, form.premises, substitution)) : 0;
