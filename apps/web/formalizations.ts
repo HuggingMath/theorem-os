@@ -89,7 +89,7 @@ export class WebFormalizations {
   private auditsRunning = 0;
   private closing = false;
   constructor(private readonly runner: WebRunner, private readonly storage: WebStorage,
-    private readonly limits: Pick<typeof webFormalizationLimits, 'concurrency' | 'queueLimit' | 'perOwner' | 'recordsPerOwner'> = webFormalizationLimits,
+    private readonly limits: Pick<typeof webFormalizationLimits, 'concurrency' | 'queueLimit' | 'perOwner'> = webFormalizationLimits,
     private readonly startResearch?: StartResearch, private readonly backgroundResearch?: BackgroundResearch) {
     for (const owner of storage.listRecords(['owners'])) for (const id of storage.listRecords(['owners', owner, 'formalizations'])) {
       const stored = storage.getRecord<Record>(['owners', owner, 'formalizations', id, 'record.json']);
@@ -269,7 +269,6 @@ export class WebFormalizations {
     if (this.jobs.size >= this.limits.queueLimit) throw new WebStorageError(429, '形式化队列已满，请稍后重试。');
     if ([...this.jobs.values()].filter(job => job.record.owner === owner).length >= this.limits.perOwner)
       throw new WebStorageError(429, '当前账号的形式化队列已满，请等待已有任务结束。');
-    if (this.list(owner).length >= this.limits.recordsPerOwner) throw new WebStorageError(429, '形式化记录已满，请先删除不需要的记录。');
     const now = new Date().toISOString(), id = crypto.randomUUID();
     const formalization: WebFormalization = { id, original: request.original, environment: request.environment, model, providerId: provider.id,
       contextProtocol: LEAN_STATEMENT_CONTEXT_PROTOCOL,

@@ -56,7 +56,7 @@ beforeAll(async () => {
         runs: () => [], onOpenRun: noop, connected: () => true,
         onSelection: noop, onConversation: noop, onNavigate: noop,
         onArtifact: kind => { document.body.dataset.chatArtifact = kind; }, onShare: noop,
-        onRecover: noop, onKeysChanged: noop, onSample: noop, onHistory: noop, onLean: noop, onGuidance: noop, onCancelRun: noop,
+        onRecover: noop, onKeysChanged: noop, onSample: noop, onLean: noop, onGuidance: noop, onCancelRun: noop,
         planApproval: () => undefined, onApprovePlan: noop, onPlan: noop,
         isSample: () => false,
         agentActivity: {

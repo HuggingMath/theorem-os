@@ -1,5 +1,5 @@
 import type { WebConversation, WebConversationMessage, WebConversationRequest, WebConversationSummary } from '../conversationTypes';
-import { webFormalizationDefaults, webFormalizationLimits, type WebFormalization, type WebFormalizationCapabilities } from '../formalizationTypes';
+import { webFormalizationDefaults, type WebFormalization, type WebFormalizationCapabilities } from '../formalizationTypes';
 import type { WebRun, WebSavedKey, WebSession } from '../shared';
 import { locale, localizeMessage, t } from '../i18n';
 import { researchExamples } from '../problemExamples';
@@ -61,7 +61,6 @@ type Options = {
   onRecover(run: WebRun, action: string, button: HTMLButtonElement): void;
   onKeysChanged(keys: WebSavedKey[]): void;
   onSample(): void;
-  onHistory(): void;
   /** What the formalization and the Agents of this conversation did; both are owner-only reads, so a sample run has none. */
   agentActivity: AgentActivity;
   formalizationActivity: FormalizationActivityStore;
@@ -1099,7 +1098,6 @@ export class ChatSession {
       onRename: (id, title) => this.renameConversation(id, title), onDelete: id => this.deleteConversation(id),
       records: this.formalization && !this.formalizations.some(item => item.id === this.formalization!.id) ? [...this.formalizations, this.formalization] : this.formalizations,
       runs: this.run ? [...(this.options.runs?.() ?? []).filter(run => run.id !== this.run!.id), this.run] : this.options.runs?.(),
-      recordLimit: this.capabilities?.limits.recordsPerOwner ?? webFormalizationLimits.recordsPerOwner,
       onRefreshRecords: () => void this.loadCapabilities(), onDeleteRecord: id => this.deleteRecord(id) });
   }
   private async renameConversation(id: string, title: string) {
@@ -1164,11 +1162,6 @@ export class ChatSession {
       if (this.formalization?.id === id) { this.formalization = undefined; this.draw(); }
       this.drawHistory();
     } catch (error) { if (owner === this.ownerRevision) throw new Error(reason(error)); }
-  }
-  private openRecords() {
-    this.options.onHistory();
-    const details = this.list.querySelector<HTMLDetailsElement>('#chat-problem-records');
-    if (details) { details.open = true; details.querySelector<HTMLElement>('summary')?.focus(); details.scrollIntoView({ block: 'nearest' }); }
   }
   private useExample(id: string) {
     const example = researchExamples.find(item => item.id === id);
@@ -1297,7 +1290,6 @@ export class ChatSession {
       onConfigure: home.onConfigure,
       onFirstExample: () => this.useExample('add-zero'),
       ...(this.options.session()?.sample ? { onSample: this.options.onSample } : {}),
-      ...(this.error === t('形式化记录已满，请先删除不需要的记录。') ? { onManageRecords: () => this.openRecords() } : {}),
       onArtifact: (kind, target, auto) => { this.reading.capture(); this.drawOriginal(); this.options.onArtifact(kind, target, auto); },
       onOpenLivePlan: () => this.openLivePlan(),
       ...(this.run && !this.options.isSample(this.run) ? {

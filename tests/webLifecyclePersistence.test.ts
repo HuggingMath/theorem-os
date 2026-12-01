@@ -8,7 +8,7 @@ import type { WebObservation } from '../apps/web/collaboration';
 import { readWebConfig } from '../apps/web/config';
 import { WebExplanations } from '../apps/web/explanations';
 import { WebFormalizations } from '../apps/web/formalizations';
-import type { WorkerFormalizationInput, WorkerFormalizationMessage } from '../apps/web/formalizationTypes';
+import type { WebFormalization, WorkerFormalizationInput, WorkerFormalizationMessage } from '../apps/web/formalizationTypes';
 import { WebJobs } from '../apps/web/jobs';
 import type { WebRunner } from '../apps/web/runner';
 import { createWebService } from '../apps/web/server';
@@ -69,7 +69,7 @@ const cleanups: (() => Promise<void>)[] = [];
 function setup(kind: Kind, concurrency = 1, dataRoot?: string) {
   const root = dataRoot ?? fs.mkdtempSync(path.join(os.tmpdir(), 'web-lifecycle-'));
   const storage = new WebStorage(root), runner = new Runner();
-  const limits = { concurrency, queueLimit: 8, perOwner: 3, recordsPerOwner: 8 };
+  const limits = { concurrency, queueLimit: 8, perOwner: 3 };
   let service: Service;
   if (kind === 'research') {
     const jobs = new WebJobs(runner, limits, { storage });
@@ -102,6 +102,28 @@ function setup(kind: Kind, concurrency = 1, dataRoot?: string) {
   return { service, storage, runner };
 }
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+
+it('accepts and preserves a 21st formalization record for the same owner', async () => {
+  const { storage, runner } = setup('formalization');
+  const owner = 'alice', original = 'Prove True.', now = new Date().toISOString();
+  const earlierIds = Array.from({ length: 20 }, () => crypto.randomUUID());
+  for (const id of earlierIds) {
+    const formalization: WebFormalization = { id, original, environment: 'standard', model: 'fixture', effort: 'high',
+      status: 'error', createdAt: now, updatedAt: now };
+    storage.saveRecord(['owners', mathDigest(owner), 'formalizations', id, 'record.json'], { owner, formalization });
+  }
+  const jobs = new WebFormalizations(runner, storage);
+  try {
+    const created = jobs.create(owner, { original, environment: 'standard', effort: 'high', apiKey: KEY }, provider, 'fixture');
+    expect(created.status).toBe('queued');
+    jobs.cancel(owner, created.id);
+    const reopened = new WebFormalizations(new Runner(), new WebStorage(storage.root));
+    expect(new Set(reopened.list(owner).map(record => record.id))).toEqual(new Set([...earlierIds, created.id]));
+    expect(reopened.list('another-owner')).toEqual([]);
+  } finally {
+    await jobs.close();
+  }
+});
 
 describe('research restart with partially written run state', () => {
   const restart = (root: string, writeTail?: (storage: WebStorage) => void) => {

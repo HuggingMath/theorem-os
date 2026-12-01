@@ -119,7 +119,7 @@ export const release: Record<string, string> = {
   '这条指导或它关联的证明任务不存在。': 'This guidance or its proof task no longer exists.',
   '撤回未能提交。': 'The withdrawal could not be submitted.',
   '一条尚未送达的数学指导已撤回，Agent 不会收到它。': 'Guidance that had not been delivered was withdrawn; no agent will receive it.',
-  '记录满后可在这里清理。有研究使用的题目，需要先删除关联研究。': 'Clear records here when storage is full. Delete a problem’s linked research before deleting the problem.',
+  '删除题目之前，请先删除关联的研究。': 'Delete a problem’s linked research before deleting the problem.',
   '查看关联研究': 'View linked research',
   '删除题目': 'Delete problem',
   '替换已保存的 Key': 'Replace saved key',

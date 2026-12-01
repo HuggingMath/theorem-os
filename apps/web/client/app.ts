@@ -283,7 +283,6 @@ async function loadNaturalResearch() {
     onRecover: recoverRun,
     onKeysChanged: keys => { if (state.session?.account) state.session.account.savedKeys = keys; providerAddress(); },
     onSample: () => void openSample(),
-    onHistory: openHistory,
     agentActivity, formalizationActivity,
     onLean: () => { chooseEntry('lean'); startDraft(); },
     onGuidance: (run, text?: string, taskId?: string) => openGuidance(run, text, undefined, taskId),

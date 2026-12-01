@@ -76,7 +76,6 @@ export type ChatThreadProps = {
   startGuide?: { onTemplate(): void; onLean(): void; ready: boolean };
   overview?: ResearchOverviewProps;
   onSample?(): void;
-  onManageRecords?(): void;
 };
 
 function StatementDecision(props: ChatThreadProps) {
@@ -332,8 +331,7 @@ function GuidanceReceipt({ message, onGuidanceReceipt, onWithdraw, withdrawing, 
 function ChatThread(props: ChatThreadProps & { readingArea: HTMLElement }) {
   const { conversation, loading, error } = props;
   const errorNotice = error && <div id="formalize-error" class="chat-error" role="alert"><p>{error}</p>
-    {props.onRetry && <button type="button" class="text-button" onClick={props.onRetry}>{t("重试")}</button>}
-    {props.onManageRecords && <button type="button" class="text-button" data-chat-error-records onClick={props.onManageRecords}>{t('管理题目记录')}</button>}</div>;
+    {props.onRetry && <button type="button" class="text-button" onClick={props.onRetry}>{t("重试")}</button>}</div>;
   if (!conversation && (props.run || props.formalization)) {
     const original = props.formalization?.original ?? props.run?.formalization?.original;
     return <div class="chat-messages" data-research-conversation={props.run?.id}>
@@ -723,7 +721,7 @@ export type ChatHistoryProps = {
   items: WebConversationSummary[]; selectedId?: string; onOpen(id: string): void; failed?: boolean; onRetry?(): void;
   runs?: readonly WebRun[];
   onRename(id: string, title: string): Promise<void>; onDelete(id: string): Promise<void>;
-  records: WebFormalization[]; recordLimit: number; onDeleteRecord(id: string): Promise<void>; onRefreshRecords(): void;
+  records: WebFormalization[]; onDeleteRecord(id: string): Promise<void>; onRefreshRecords(): void;
 };
 type HistoryGroup = 'waiting' | 'running' | 'recent';
 function ChatHistory(props: ChatHistoryProps) {
@@ -877,8 +875,8 @@ function ChatHistory(props: ChatHistoryProps) {
       : failed ? <p class="chat-history-empty" role="alert">{t("对话列表暂时没有加载出来。")}<button type="button" class="text-button" data-chat-history-retry onClick={onRetry}>{t("重试")}</button></p>
       : <p class="chat-history-empty">{t("还没有对话")}</p>}
     <details id="chat-problem-records" class="chat-problem-records" onToggle={event => { if (event.currentTarget.open) props.onRefreshRecords(); }}>
-      <summary>{t('管理题目记录')}<span>{props.records.length} / {props.recordLimit}</span></summary>
-      <p class="chat-history-empty">{t('记录满后可在这里清理。有研究使用的题目，需要先删除关联研究。')}</p>
+      <summary>{t('管理题目记录')}<span>{props.records.length}</span></summary>
+      <p class="chat-history-empty">{t('删除题目之前，请先删除关联的研究。')}</p>
       {props.records.map(item => <div class="chat-problem-record" key={item.id} data-chat-record={item.id}>
         <a href={`formalize.html?id=${encodeURIComponent(item.id)}`} target="_blank" rel="noreferrer" translate={false}><Rich text={item.original} inline /></a>
         <div>{item.runId && <a class="text-button" href={`?run=${encodeURIComponent(item.runId)}`}>{t('查看关联研究')}</a>}

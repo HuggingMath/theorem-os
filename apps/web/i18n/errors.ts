@@ -158,7 +158,6 @@ export const errors: Record<string, string> = {
   "形式化运行环境尚未就绪。": "The formalization runtime is not ready.",
   "请检查原题、证明环境与 API Key。": "Check the original problem, proof environment and API key.",
   "请先取消进行中的形式化任务。": "Cancel the active formalization first.",
-  "形式化记录已满，请先删除不需要的记录。": "The formalization history is full. Delete records you no longer need first.",
   "形式化队列已满，请稍后重试。": "The formalization queue is full. Try again shortly.",
   "请先确认原题与 Lean 声明的对应关系。": "Confirm the correspondence between the original problem and the Lean statement first.",
   "确认内容已改变，请刷新并重新核对。": "The content to confirm has changed. Refresh and check it again.",
