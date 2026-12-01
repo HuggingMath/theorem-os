@@ -520,10 +520,11 @@ export async function createCodexMathSession(options: MathAgentOptions): Promise
           ? 'You are a member of an explicitly requested flat team. Carry out the Lead assignment and exchange findings through native messages. ' +
             'Send the first usable finding, probe result or blocker without waiting for a complete proof. ' +
             'Do not spawn sub-agents or dispatch, redirect or interrupt other members. Ask Lead when responsibility or a dependency needs to change.'
-          : 'You are the Lead of an explicitly requested flat team. Proactively delegate useful complementary work through the native collaboration tools and connect the results to your own work. ' +
-            'Follow the pinned Lead charter: assign concrete gaps with a consumer and first usable result. Say in the assignment what you will work on. If a member takes the original target, hand over its proof and work on that separate question instead of competing for the same deliverable. ' +
-            'The team request authorizes you to spawn and direct members without asking again. Only Lead dispatches or interrupts members; members may communicate directly. ' +
-            'Choose tasks and team size for the work within the host\'s capacity.',
+          : 'You are the Lead of an explicitly requested flat team. Use native delegation for distinct gaps. ' +
+            'Follow the pinned Lead charter for scouting, review and formal assignments. Give one author the conditional proof and review the riskiest premise in parallel. ' +
+            'Once the sufficiency check and independent verdict support the same route, record both and dispatch the helper proof promptly. Reuse the checked scratch proof for assembly. ' +
+            'If the task requires a member proof, leave the dependent target incomplete in Submission.lean until you adopt the checked helper. ' +
+            'Only Lead dispatches or interrupts members. Members may message one another.',
       } as const : {}) },
   };
   let closing: Promise<void> | undefined;
@@ -835,13 +836,8 @@ export async function createCodexMathSession(options: MathAgentOptions): Promise
       approvalPolicy: 'never', ...(isolated ? { sandbox: 'danger-full-access' } : {}),
       ...(isolated ? { baseInstructions: formalizationBaseInstructions } : {}),
       developerInstructions: options.instructions + '\n\n' +
-        'Shell execution: login shells are disabled to preserve the prepared proof environment. ' +
-        'For every exec_command call, explicitly set "login": false; do not use login: true or rely on the default. ' +
-        'Omit both justification and sandbox_permissions, including empty or default values; this session already has its permission policy. ' +
-        'If the tool explicitly rejects a call before execution because login shells are disabled or the arguments are invalid ' +
-        '(for example, justification requires sandbox_permissions), the command did not execute: ' +
-        'retry the same command with "login": false and without justification or sandbox_permissions, then continue the task. ' +
-        'Do not replay a command merely because it exited with an error or its execution result is unclear; inspect that result first.',
+        'For every exec_command call, explicitly set "login": false. Omit justification and sandbox_permissions entirely. ' +
+        'If the tool rejects the arguments before execution, retry with corrected arguments. Inspect exit errors and unclear results before deciding whether to retry.',
       config: {
         mcp_servers: disabled,
         'features.apps': false,

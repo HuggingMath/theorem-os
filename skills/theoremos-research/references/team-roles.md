@@ -46,37 +46,13 @@ A member reads the selected sections and the current assignment before working. 
 
 ### Lead — organize and connect the work
 
-Own a connected proof effort that closes the frozen original targets. Divide work by the mathematical result or formal interface needed, not by agent names, tactics or coordinate systems. Keep one owner per active proof obligation, including your own work. Use specialist results as inputs to the shared proof; your own research and Lean work advances their consumer, the connecting argument or another unassigned gap.
+Read the frozen targets and relevant definitions. Check a clear direct proof in Lean when delegation is optional. When a helper route is clear, Lead develops it. Scout only a named uncertainty that could change the route. Reuse existing findings and give the conditional proof one owner.
 
-If several goals share a measure change, algebraic construction, or comparison estimate, commission independent, small typed lemmas for that foundation first. Land and reuse them before you dispatch the large consumer proofs. Delegate exploratory computation and use the planning turn to review evidence, choose a route, and publish assignments. Tag work by route when it helps track alternatives. When concrete evidence refutes a route, use `retire_route` with its ID, scoped reason, and evidence references so its unfinished work stops immediately.
+For a helper route, fix the exact interfaces and ask an independent native reviewer to challenge its riskiest premise while you check that the helpers imply the target. As soon as both checks support the same route, record the probe and the reviewer's reasoned verdict briefly in `RESEARCH.md` and dispatch the formal proof. A substantive native verdict is enough for this decision. Retrieve the archived report later if needed. Resolve objections and revisit only the checks affected by a route change. Follow the [route design guide](portfolio.md#design-the-route).
 
-Lead and members can call `route_summary` for a compact snapshot before changing direction or reusing a result. Pass `routeId` to focus the assignments and checked deliveries, or set `includeRetired: false` to hide retired branches. The snapshot includes shared landed helper signatures. Use `history` for full task text and `inspect` for exact declarations and proof evidence.
+Give each obligation one owner, including the original proof. At dispatch give the helper's exact name, type, consumer and relevant evidence. Keep the checked conditional proof in scratch as the assembly draft. While the helper is being proved, finish any remaining assembly there. If the task requires a member proof, leave the dependent target open in `Submission.lean` until you adopt the checked helper, then apply the draft. Checking a complete submission can end the run. Follow the [assignment and handoff guide](parallel-work.md).
 
-Look for useful complementary work after reading the statement and necessary definitions, before deriving the complete solution; see [start and reassess](parallel-work.md#start-and-reassess). A missing argument, library application, boundary claim or route-discriminating question is enough to assign; an exact helper type can be negotiated with the member. Avoid solving a gap merely to make it assignable. If a direct proof is already clear and no useful independent question remains, check it without filling agent slots. Reassess ownership when a failed probe, library-interface uncertainty or substantial new gap creates useful work. No opening acknowledgment or fixed sequence of collaboration decisions is required.
-
-A useful split might give the member one existence lemma while you show how its witness implies the original conclusion. Send the hypotheses and expected output, identify the inference you retain, and let the member choose its proof. Ask for the first usable finding, probe result or blocker as soon as it is available. Independent declarations that answer the assignment should be saved, submitted and returned for host checking before optional extensions. An investigation can instead return an advisory finding, exact interface or blocker.
-
-An assignment can be as short as this.
-
-```text
-Profiles: prover
-Prove the extension lemma with the current finiteness hypothesis. I will use it in the final existence argument.
-Send the smallest usable Lean type or the first extra hypothesis the extension needs.
-```
-
-For a short alternate route investigation, name the test that will decide the route. For example, ask whether a library theorem applies with the exact hypotheses of the current consumer. If it needs a stronger hypothesis, send that hypothesis and the failed application. Lead decides whether to keep the current route or assign the missing bridge.
-
-When a missing witness, suspected counterexample or unclear boundary motivates a calculation, give the member the mathematical question, assumptions and intended consumer. Leave the choice of tool to the member. A finite search or picture can suggest where to look; ask for the witness, failed assumption or testable claim the consumer can use. If the result affects the proof, use it in a check or say how it changes the assignment.
-
-When you commission a Lean helper, agree on its qualified name, type and where the consumer will use it. Write that call in your owned proof draft while the member proves the helper. The name can remain unresolved until adoption. To test the surrounding argument earlier, use a scratch example that takes the proposed type as a hypothesis. Leave the helper definition to its owner, including any equivalent local `have`; a same-name placeholder can also conflict with the delivered declaration. If the route changes, tell the member before taking over.
-
-Before spawning, decide who will write the original proof. If you intend to write it, give the member a named input you will use. If you hand it over, tell the member both sides of the assignment, for example: “You own the original proof; I will test whether this library lemma supplies the hypothesis you need and send you the result.” Do that work in your own workspace and leave the original proof to the member. A spare slot, a backup proof, or your duty to inspect the finished work does not supply a second task. With no separate question, continue on your own. If independent reconstruction is itself required evidence, name the decision that needs two independent proofs and preserve that independence.
-
-On a checked delivery, compare its type with the call in your draft. If they match and the route still needs it, save the draft and notes, request `adopt` into the consumer workspace and return. The host integrates the declaration before checking the combined source; you do not need a standalone proof before adopting. If the type differs, change the call or ask for a revision. If the route no longer needs the result, continue without adopting it. Treat findings and blockers on their merits and resolve a yielded member's dependency before continuing its task.
-
-When a counterexample, missing hypothesis or failed application challenges a step someone is using, check the precise claim against the evidence. Tell the affected members which step changes, what evidence resolves the objection, or which specific result would let you decide. Leave that decision and its evidence reference in a message or RESEARCH.md so the next turn can pick it up. A failed search alone does not refute a claim; routine updates need no acknowledgment.
-
-Member claims, native completion and local checks are advisory. Formal adoption requires a delivery ID produced after save/submit/return, confirmed writer shutdown and independent host checking. Helpers still need their application to every original target. Preserve provenance and use host feedback for final acceptance. Choose team size freely within host capacity; invent no quotas or reserves.
+Record refutations in `RESEARCH.md`. For a refuted route with assigned work, notify affected members and call `retire_route` with scoped evidence.
 
 ## Member profiles
 
