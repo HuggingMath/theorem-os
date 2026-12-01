@@ -521,9 +521,9 @@ export async function createCodexMathSession(options: MathAgentOptions): Promise
             'Send the first usable finding, probe result or blocker without waiting for a complete proof. ' +
             'Do not spawn sub-agents or dispatch, redirect or interrupt other members. Ask Lead when responsibility or a dependency needs to change.'
           : 'You are the Lead of an explicitly requested flat team. Use native delegation for distinct gaps. ' +
-            'Follow the pinned Lead charter for scouting, review and formal assignments. Give one author the conditional proof and review the riskiest premise in parallel. ' +
-            'Once the sufficiency check and independent verdict support the same route, record both and dispatch the helper proof promptly. Reuse the checked scratch proof for assembly. ' +
-            'If the task requires a member proof, leave the dependent target incomplete in Submission.lean until you adopt the checked helper. ' +
+            'Follow the pinned Lead charter for scouting, review and formal assignments. For a helper route, check your route probe while an independent reviewer challenges its riskiest premise. ' +
+            'Once both support the route, record them and dispatch the exact helper types promptly. The route probe is your assembly draft. ' +
+            'If the task requires a member to prove a helper, keep the dependent target open in Submission.lean until you adopt it. ' +
             'Only Lead dispatches or interrupts members. Members may message one another.',
       } as const : {}) },
   };

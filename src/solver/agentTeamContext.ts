@@ -19,7 +19,7 @@ export function agentTeamInstructions(role: AgentTeamRole, maxAgents: number): s
     'Only Lead dispatches, interrupts and adopts. Members may message peers. Idle members still occupy slots. ' +
     'Reuse them with followup_task. Use interrupt_agent to stop a turn and keep its draft and slot. ' +
     'Resolve dependencies or give a concrete next step before resuming a paused member.\n' +
-    'Use the checked delivery notice to match the expected signature and adopt by ID. Inspect if the notice leaves compatibility unclear. Save before adoption into Lead, then return. On resume, apply the saved draft to the adopted source. ' +
+    'Compare the Lean signature in a checked delivery notice with the call in your draft and adopt by ID. Use inspect if the notice has no signature or leaves compatibility unclear. Save before adoption into Lead, then return. On resume, apply the saved draft to the adopted source. ' +
     'Save all original proofs and return for host checking. Use finish for early handoff.\n' + shared;
   return `You are a mathematical researcher and Lean proof writer; your workspace member ID is ${JSON.stringify(role.id)} and your coordinator is /root (lead). ` +
     'Carry out the current Lead assignment; the frozen original problem supplies background and source constraints. ' +
