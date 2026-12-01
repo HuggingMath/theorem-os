@@ -1495,6 +1495,11 @@ export function createWebService(config: WebConfig, runner: WebRunner = new Dock
         { error: known ? error.message : invalidKnowledgeInput ? '知识查询或分页参数无效。' : '服务暂时不可用。',
           ...(error instanceof HttpError && error.code ? { code: error.code } : {}) });
       else response.end();
+      if (!known && !invalidKnowledgeInput) {
+        // The query string and share tokens stay out of the log.
+        const route = (request.url || '/').split('?')[0].replace(/^\/api\/share\/[^/]+/u, '/api/share/:token');
+        console.error(`[web_request_failed] ${request.method} ${route}`, error instanceof Error ? error.stack ?? error.message : typeof error);
+      }
     }
   });
   server.requestTimeout = 15_000; server.headersTimeout = 10_000;
