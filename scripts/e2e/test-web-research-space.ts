@@ -183,7 +183,12 @@ function observation(id: string): WebObservation {
 const runner: WebRunner = {
   async readiness() {
     // Native-team drafts are only accepted from a runtime that declares it; see `nativeTeam` above.
-    return { ready: true, nativeTeam, nativeTeamExpertCards: nativeTeam, message: 'Disposable local research UI fixture' };
+    return {
+      ready: true,
+      nativeTeam,
+      nativeTeamExpertCards: nativeTeam,
+      message: 'Disposable local research UI fixture',
+    };
   },
   async run(input, send, signal) {
     inputs.push(input);
@@ -544,7 +549,10 @@ try {
         const project = await http<{ item: ResearchProjectDetail }>(page, 'GET', projectPath);
         assert.equal(project.item.versions.length, 1);
         assert.ok(project.item.feedback.some(item => item.kind === 'discussion'));
-        assert.ok(project.item.feedback.every(item => item.kind !== 'guidance'), 'no run guidance is recorded');
+        assert.ok(
+          project.item.feedback.every(item => item.kind !== 'guidance'),
+          'no run guidance is recorded',
+        );
         created.thirdCookies = await others[1].cookies();
         assert.deepEqual(errors, []);
         assert.deepEqual(external, []);
@@ -605,22 +613,24 @@ try {
         const task = control.observation.inspection.tasks.find(task => task.id === taskId)!;
         return (
           // Run guidance is retired (409); discussion keeps the saved run/task context for routing and filtering.
-          await http<{ item: ResearchFeedback }>(page, 'POST', `${projectPath}/feedback`, {
-            requestId: crypto.randomUUID(),
-            kind: 'discussion',
-            text,
-            statementVersionId,
-            context: {
-              runId: control.observation.webRunId,
+          (
+            await http<{ item: ResearchFeedback }>(page, 'POST', `${projectPath}/feedback`, {
+              requestId: crypto.randomUUID(),
+              kind: 'discussion',
+              text,
               statementVersionId,
-              taskRef: { id: task.id, version: task.version },
-              observationRef: {
-                sequence: control.observation.sequence,
-                stateDigest: control.observation.snapshot.stateDigest,
+              context: {
+                runId: control.observation.webRunId,
+                statementVersionId,
+                taskRef: { id: task.id, version: task.version },
+                observationRef: {
+                  sequence: control.observation.sequence,
+                  stateDigest: control.observation.snapshot.stateDigest,
+                },
               },
-            },
-          })
-        ).item;
+            })
+          ).item
+        );
       };
       const historical = await feedback(
         control,
