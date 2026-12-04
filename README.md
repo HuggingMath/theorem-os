@@ -1,5 +1,7 @@
 # TheoremOS
 
+[![Emerging in Awesome AI Agents](https://img.shields.io/badge/Emerging_in-Awesome_AI_Agents-0969da)](https://github.com/NipunaRanasinghe/awesome-ai-agents/blob/main/EMERGING.md)
+
 The Rust CLI and its build instructions are maintained on the [migration/rust branch](https://github.com/HuggingMath/theorem-os-harness/tree/migration/rust).
 
 English · [简体中文](README.zh-CN.md)
