@@ -11,7 +11,12 @@ import { formalizationDigest, readFormalizationArtifact } from '../src/math/form
 import { LIBRARY_PACK_SCHEMA, type LibraryPack } from '../src/math/libraryPacks';
 import { mathDigest, readMathJson, readMathText, writeMathJsonDurable } from '../src/math/mathRuntimeIo';
 import { writeSolverRunState } from '../src/solver/archive';
-import { readContinuationInput } from '../src/solver/continuationInput';
+import {
+  MAX_CONTINUATION_ATTACHMENT_BYTES,
+  MAX_CONTINUATION_TOTAL_BYTES,
+  freezeContinuationInput,
+  readContinuationInput,
+} from '../src/solver/continuationInput';
 import { writeLibraryCatalog } from '../src/solver/libraryCatalog';
 import { publishNativeApprovalPlan } from '../src/solver/planApproval';
 import { git, readSolverProblem } from '../src/solver/problem';
@@ -105,6 +110,7 @@ function finishRound(f: Fixture, round: WebLibraryRound, names?: string[], used:
   const usage = used.tokens === null ? undefined : { totalTokens: used.tokens ?? 100 };
   const state = solverState(problem, round.seed.workspaceRoot, {
     runId: `solver-round-${round.round}`,
+    taskDigest: mathDigest(readMathText(round.seed.taskFile)),
     phase: 'finished',
     workerCount: 1,
     coordination: 'cooperative',
@@ -121,6 +127,13 @@ function finishRound(f: Fixture, round: WebLibraryRound, names?: string[], used:
   });
   const stateFile = `${round.output}.runtime/state.json`;
   fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+  if (round.continuationFile) {
+    const attachment = readContinuationInput(round.continuationFile, {
+      taskDigest: state.taskDigest,
+      problemReceiptDigest: problem.receiptDigest,
+    });
+    state.continuationDigest = freezeContinuationInput(attachment, path.dirname(stateFile)).digest;
+  }
   writeSolverRunState(stateFile, state);
   const raw = {
     runId: state.runId,
@@ -317,6 +330,8 @@ describe('Web library research supervision without provider calls', () => {
           fs.writeFileSync(path.join(original.workspace, original.projectRelative, 'Submission.lean'), draft);
           fs.writeFileSync(path.join(original.workspace, 'RESEARCH.md'), notes);
           finishRound(f, round, ['Research.desired']);
+          fs.unlinkSync(continuationFile);
+          fs.unlinkSync(path.join(f.directory, 'original-reference.txt'));
           return;
         }
         const current = readSolverProblem(round.seed.workspaceRoot, round.seed.activeProblemPath);
@@ -405,7 +420,7 @@ describe('Web library research supervision without provider calls', () => {
     expect(readMathJson(path.join(f.directory, 'library-research.json'))).toEqual(result.raw);
   });
 
-  it('passes the remaining total turn, wall-time and worker token allowance to each later round', async () => {
+  it('passes the remaining total turn, wall-time and token allowance to each later round', async () => {
     const f = fixture({ maxRunSeconds: 12 }),
       calls: WebLibraryRound[] = [];
     const result = await runWebLibraryResearch({
@@ -422,19 +437,6 @@ describe('Web library research supervision without provider calls', () => {
             { turns: 1, solveWallMs: 1000, tokens: 50 },
           ][round.round],
         );
-        // A cooperative state reports totals at both levels; count the worker records exactly once.
-        saved.state.workers = [
-          {
-            id: 'solver',
-            role: 'lead',
-            worktree: saved.state.worktree,
-            phase: 'finished',
-            turns: saved.state.turns,
-            usage: saved.state.usage,
-            usageAccounting: saved.state.usageAccounting,
-          },
-        ];
-        writeSolverRunState(saved.stateFile, saved.state);
         if (round.round === 2)
           expect(Object.keys(saved.problem.frozenFiles).sort()).toEqual([initial, base, feature, extra].sort());
       },
@@ -457,9 +459,10 @@ describe('Web library research supervision without provider calls', () => {
     const f = fixture(),
       original = readSolverProblem(f.seed.workspaceRoot, f.seed.activeProblemPath);
     const taskDigest = mathDigest(readMathText(f.seed.taskFile));
-    const references = Array.from(
-      { length: 32 },
-      (_, index) => `Original reference ${index}: preserve this distinct body [reference-${index}].`,
+    const references = Array.from({ length: 32 }, (_, index) =>
+      index === 0
+        ? 'A'.repeat(MAX_CONTINUATION_ATTACHMENT_BYTES)
+        : `Original reference ${index}: preserve this distinct body [reference-${index}].`,
     );
     const continuationFile = path.join(f.directory, 'full-continuation.json');
     writeMathJsonDurable(continuationFile, {
@@ -512,6 +515,55 @@ describe('Web library research supervision without provider calls', () => {
     expect(result.raw).toMatchObject({ status: 'incomplete' });
   });
 
+  it('starts the next library round with the original material when newly collected notes exceed the total byte limit', async () => {
+    const f = fixture();
+    const problem = readSolverProblem(f.seed.workspaceRoot, f.seed.activeProblemPath);
+    const taskDigest = mathDigest(readMathText(f.seed.taskFile));
+    const continuationFile = path.join(f.directory, 'full-continuation.json');
+    const attachments = ['A', 'B', 'C', 'D'].map((letter, index) => {
+      const text = letter.repeat(MAX_CONTINUATION_ATTACHMENT_BYTES - 1_000);
+      const file = `reference-${index}.txt`;
+      fs.writeFileSync(path.join(f.directory, file), text);
+      return {
+        id: `reference-${index}`,
+        kind: 'reference',
+        path: file,
+        sha256: mathDigest(text),
+        bytes: Buffer.byteLength(text),
+        provenance: { source: `Reference ${index}`, evidence: 'unverified' },
+      };
+    });
+    writeMathJsonDurable(continuationFile, {
+      schema: 'theorem-os.continuation-input.v1',
+      taskDigest,
+      problemReceiptDigest: problem.receiptDigest,
+      attachments,
+    });
+    const run = vi.fn(async (round: WebLibraryRound) => {
+      const saved = finishRound(f, round, round.round === 0 ? ['Research.desired'] : undefined);
+      if (round.round === 0) {
+        fs.writeFileSync(path.join(saved.state.worktree, 'RESEARCH.md'), 'A long research note.\n'.repeat(300));
+        return;
+      }
+      const continued = readContinuationInput(round.continuationFile!, {
+        taskDigest,
+        problemReceiptDigest: saved.problem.receiptDigest,
+      });
+      expect(continued.manifest.attachments).toEqual(
+        expect.arrayContaining(
+          attachments.map(({ sha256, bytes, provenance }) => expect.objectContaining({ sha256, bytes, provenance })),
+        ),
+      );
+      expect(continued.manifest.attachments.map(item => item.kind)).toContain('proof-source');
+      expect(continued.manifest.attachments.reduce((total, item) => total + item.bytes, 0)).toBeLessThanOrEqual(
+        MAX_CONTINUATION_TOTAL_BYTES,
+      );
+    });
+    const result = await runWebLibraryResearch({ ...f, continuationFile, run });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(result.raw.status).toBe('incomplete');
+  });
+
   it.each([
     ['turns', { maxTurns: 2 }, { turns: 2 }, 'math_turn_limit_reached'],
     ['time', { maxRunSeconds: 2 }, { solveWallMs: 2000 }, 'math_run_stopped'],
@@ -552,6 +604,62 @@ describe('Web library research supervision without provider calls', () => {
       status: 'incomplete',
       tokenBudget: { status: 'unlimited', usageComplete: false },
     });
+  });
+
+  it('carries the shared proof workspace and team token usage into the next library round', async () => {
+    const f = fixture({ ...webAgentTeamPreset(), maxTotalTokens: 100 });
+    const draft = source + '\n-- Research saved in the shared workspace.\n';
+    const notes = 'Investigate using the requested declaration for the original goal.';
+    const run = vi.fn(async (round: WebLibraryRound) => {
+      const saved = finishRound(f, round, [round.round === 0 ? 'Research.desired' : 'Research.final_hint'], {
+        tokens: 50,
+      });
+      const { state, stateFile, problem } = saved;
+      state.researchDelegation = { mode: 'team', maxAgents: 3 };
+      state.agentTeam = {
+        schema: 'theorem-os.agent-team.v1',
+        transport: 'codex-shared',
+        workers: [],
+        events: [],
+        deliveries: [],
+        adoptions: [],
+        operations: [],
+      };
+      writeSolverRunState(stateFile, state);
+      if (round.round === 0) {
+        fs.writeFileSync(path.join(state.worktree, problem.projectRelative, 'Submission.lean'), draft);
+        fs.writeFileSync(path.join(state.worktree, 'RESEARCH.md'), notes);
+      } else {
+        const continued = readContinuationInput(round.continuationFile!, {
+          taskDigest: mathDigest(readMathText(round.seed.taskFile)),
+          problemReceiptDigest: problem.receiptDigest,
+        });
+        const contents = [...continued.contents.values()];
+        expect(contents).toContain(notes);
+        expect(contents).toContainEqual(expect.stringContaining(draft));
+        expect(readMathText(path.join(problem.workspace, problem.projectRelative, 'Submission.lean'))).toBe(source);
+      }
+    });
+    const result = await runWebLibraryResearch({ ...f, run });
+    expect(run.mock.calls.map(([round]) => round.limits.maxTotalTokens)).toEqual([100, 50]);
+    expect(result.raw).toMatchObject({
+      status: 'limit_reached',
+      reason: 'math_total_token_limit',
+      usage: { totalTokens: 100 },
+      tokenBudget: { status: 'exhausted', reportedTotalTokens: 100, usageComplete: true },
+    });
+  });
+
+  it('refuses a library restart if the shared proof writer did not stop', async () => {
+    const f = fixture(webAgentTeamPreset());
+    const run = vi.fn(async (round: WebLibraryRound) => {
+      const { state, stateFile } = finishRound(f, round, ['Research.desired']);
+      state.writerStopUnconfirmed = { at: Date.now(), reason: 'Fixture writer may still be active' };
+      writeSolverRunState(stateFile, state);
+    });
+    await expect(runWebLibraryResearch({ ...f, run })).rejects.toThrow('math_writer_stop_unconfirmed');
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(path.join(f.directory, 'rounds'))).toBe(false);
   });
 
   it.each([

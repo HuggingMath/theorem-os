@@ -49,7 +49,7 @@ import {
   parseLibraryPack,
   type LibraryPack,
 } from '../math/libraryPacks';
-import { readMathBuildManifest } from '../math/mathBuildManifest';
+import { readMathBuildManifestDigest } from '../math/mathBuildManifest';
 import { acquireMathModelSlot, configuredMathModelSlots, type MathModelSlot } from '../math/mathModelSlot';
 import { resolveMathematicsRuntimeEnvironment } from '../math/mathRuntimeEnvironment';
 import {
@@ -104,6 +104,7 @@ export const autoRequestSchema = z
         model: z.string().min(1).max(128),
         effort: z.string().min(1).max(32),
         executable: z.string().min(1).max(4096),
+        profile: z.string().min(1).max(4096).optional(),
         agentHarness: agentHarnessIdentitySchema.optional(),
         workers: z.number().int().min(1).max(MAX_RESEARCH_WORKERS),
         coordination: z.enum(['cooperative', 'independent']),
@@ -124,6 +125,13 @@ export const autoRequestSchema = z
   .strict();
 export type AutoLibraryRequest = z.infer<typeof autoRequestSchema>;
 
+function assertIndependentProver(prover: AutoLibraryRequest['prover']): void {
+  if (prover.workers !== 1 || prover.coordination !== 'independent')
+    throw new Error(
+      'Automatic library builds require one independent prover. Use the pinned historical revision for legacy builds.',
+    );
+}
+
 /** Freeze one build: the triggering challenge, environment, hand library, pool, models and limits. */
 export function prepareAutoLibraryBuild(
   directoryInput: string,
@@ -133,6 +141,7 @@ export function prepareAutoLibraryBuild(
     'schema' | 'buildId' | 'environmentDigest' | 'basePackDigest' | 'buildDigest' | 'libraryBinding'
   > & { basePack?: LibraryPack },
 ): AutoLibraryRequest {
+  assertIndependentProver(input.prover);
   const directory = path.resolve(directoryInput),
     root = path.resolve(rootInput);
   assertMathCanonicalPath(directory);
@@ -143,13 +152,23 @@ export function prepareAutoLibraryBuild(
   assertWorkflowSessionSupported(input.planner, { environment: environment.id });
   workflowProfileFiles(input.planner, () => null, process.env);
   workflowProfileFiles(
-    { ...input.prover, profile: input.prover.agentHarness?.profile ?? input.planner.profile },
+    { ...input.prover, profile: input.prover.profile ?? input.prover.agentHarness?.profile ?? input.planner.profile },
     () => null,
     process.env,
   );
   const buildManifestRef = path.resolve(input.buildManifestRef),
     pool = path.resolve(input.pool);
-  readMathBuildManifest(buildManifestRef, root, path.join(root, 'out/main'));
+  const buildDigest = readMathBuildManifestDigest(
+    buildManifestRef,
+    root,
+    path.join(root, 'out/main'),
+    undefined,
+    'source',
+    {
+      encoding: 'utf8',
+      maxBytes: 8_000_000,
+    },
+  );
   assertMathCanonicalPath(pool);
   if (isMathPathWithin(directory, pool) || isMathPathWithin(pool, directory))
     throw new Error('auto_library_pool_must_be_separate');
@@ -166,7 +185,7 @@ export function prepareAutoLibraryBuild(
     pool,
     buildManifestRef,
     ...(effective ? { libraryBinding: effective.binding } : {}),
-    buildDigest: mathDigest(readMathText(buildManifestRef, 8_000_000)),
+    buildDigest,
     basePackDigest: basePack ? libraryPackDigest(basePack) : null,
   });
   if (request.definitionTargets) {
@@ -469,45 +488,54 @@ export async function runAutoLibraryBuild(
   assertMathCanonicalPath(directory);
   if (isMathPathWithin(root, directory) || isMathPathWithin(directory, root))
     throw new Error('auto_library_directory_must_be_external');
-  const { request, basePack } = readAutoLibraryRequest(directory),
-    requestDigest = mathDigest(canonicalMathJson(request));
-  readMathBuildManifest(request.buildManifestRef, root, path.join(root, 'out/main'));
-  if (mathDigest(readMathText(request.buildManifestRef, 8_000_000)) !== request.buildDigest)
-    throw new Error('auto_library_build_changed');
+  const { request, basePack } = readAutoLibraryRequest(directory);
+  assertIndependentProver(request.prover);
+  const requestDigest = mathDigest(canonicalMathJson(request));
+  const expectedBuild = { digest: request.buildDigest, mismatch: 'auto_library_build_changed' };
+  const assertBuildCurrent = () =>
+    readMathBuildManifestDigest(request.buildManifestRef, root, path.join(root, 'out/main'), undefined, 'source', {
+      expectedTextDigest: expectedBuild,
+    });
+  assertBuildCurrent();
   const env = resolveMathematicsRuntimeEnvironment(options.env ?? process.env);
   assertWorkflowSessionSupported(request.planner, { environment: request.environment as LeanTaskEnvironment });
   workflowProfileFiles(request.planner, () => null, options.env ?? process.env);
   const proverBinding = () =>
     workflowProfileFiles(
-      { ...request.prover, profile: request.prover.agentHarness?.profile ?? request.planner.profile },
+      {
+        ...request.prover,
+        profile: request.prover.profile ?? request.prover.agentHarness?.profile ?? request.planner.profile,
+      },
       () => null,
       options.env ?? process.env,
     );
   proverBinding();
-  const solver = options.solve ?? ((args: string[]) => runSolver(args, root));
-  const solve: AutoLibrarySolve = async (args, purpose) => {
-    proverBinding();
-    const code = await solver(args, purpose);
-    proverBinding();
-    return code;
-  };
-  const controller = new AbortController(),
-    externalAbort = () => controller.abort();
-  options.signal?.addEventListener('abort', externalAbort, { once: true });
-  if (options.signal?.aborted) controller.abort();
   try {
     return await withMathRuntimeLease(
-      { lockPath: path.join(directory, 'run.lock'), flockExecutable: '/usr/bin/flock', signal: controller.signal },
-      lease => build({ directory, request, requestDigest, basePack, env, solve, lease, options }),
+      { lockPath: path.join(directory, 'run.lock'), flockExecutable: '/usr/bin/flock', signal: options.signal },
+      lease => {
+        const solve: AutoLibrarySolve = async (args, purpose) => {
+          lease.signal.throwIfAborted();
+          assertBuildCurrent();
+          proverBinding();
+          const code = options.solve
+            ? await options.solve(args, purpose)
+            : await runSolver(args, root, undefined, lease.signal, {
+                expectedBuild,
+                leanOnly: purpose.phase !== 'prove',
+              });
+          proverBinding();
+          return code;
+        };
+        return build({ directory, request, requestDigest, basePack, env, solve, lease, options });
+      },
     );
   } catch (cause) {
-    if (controller.signal.aborted && errorText(cause) === 'math_runtime_lease_lost') {
+    if (options.signal?.aborted && errorText(cause) === 'math_runtime_lease_lost') {
       const stopped = readAutoLibraryState(directory);
       if (stopped?.status === 'stopped') return summarize(directory, stopped);
     }
     throw cause;
-  } finally {
-    options.signal?.removeEventListener('abort', externalAbort);
   }
 }
 
@@ -659,7 +687,7 @@ async function build(context: {
         })
       : undefined;
   };
-  const runArgs = (directoryOf: string, phase: 'check' | 'prove' | 'verify', extra: string[]) => [
+  const runArgs = (directoryOf: string, extra: string[]) => [
     '--workspace',
     path.join(directoryOf, 'workspace'),
     '--task-file',
@@ -669,9 +697,9 @@ async function build(context: {
     '--build-manifest',
     request.buildManifestRef,
     '--workers',
-    String(phase === 'verify' ? 1 : request.prover.workers),
+    '1',
     '--coordination',
-    request.prover.coordination,
+    'independent',
     '--model',
     request.prover.model,
     '--effort',
@@ -685,7 +713,11 @@ async function build(context: {
           '--harness-executable',
           request.prover.agentHarness.executable,
         ]
-      : ['--codex', request.prover.executable]),
+      : [
+          '--codex',
+          request.prover.executable,
+          ...(request.prover.profile ? ['--harness-profile', request.prover.profile] : []),
+        ]),
     '--max-turns',
     String(request.prover.maxTurns),
     '--max-turn-seconds',
@@ -1036,7 +1068,7 @@ async function build(context: {
     let result = readResult(output);
     if (result?.status !== 'prepared' && result?.reason !== 'math_statement_check_failed') {
       await context.solve(
-        runArgs(proveDirectory, 'check', [
+        runArgs(proveDirectory, [
           '--startup-only',
           '--check-statement',
           '--max-run-seconds',
@@ -1077,7 +1109,7 @@ async function build(context: {
       (tokens === null || tokens > 0)
     ) {
       await context.solve(
-        runArgs(proveDirectory, 'prove', [
+        runArgs(proveDirectory, [
           '--resume',
           '--max-run-seconds',
           String(seconds ?? 0),
@@ -1245,12 +1277,7 @@ async function build(context: {
     let result = readResult(output);
     if (result?.status !== 'prepared' && result?.reason !== 'math_library_pack_failed') {
       await context.solve(
-        runArgs(verifyDirectory, 'verify', [
-          '--startup-only',
-          '--max-run-seconds',
-          '0',
-          ...resumeFlag(verifyDirectory),
-        ]),
+        runArgs(verifyDirectory, ['--startup-only', '--max-run-seconds', '0', ...resumeFlag(verifyDirectory)]),
         { phase: 'verify', module: module.index, round: round.round, name },
       );
       lease.signal.throwIfAborted();
@@ -1297,12 +1324,7 @@ async function build(context: {
             { mode: 0o400 },
           );
           await context.solve(
-            runArgs(consumerDirectory, 'verify', [
-              '--startup-only',
-              '--max-run-seconds',
-              '0',
-              ...resumeFlag(consumerDirectory),
-            ]),
+            runArgs(consumerDirectory, ['--startup-only', '--max-run-seconds', '0', ...resumeFlag(consumerDirectory)]),
             { phase: 'verify', module: module.index, round: round.round, name },
           );
           if (readResult(path.join(consumerDirectory, 'result.json'))?.status !== 'prepared')

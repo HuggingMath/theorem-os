@@ -2,7 +2,7 @@ import { nativeProcess } from '../math/nativeProcess';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { readMathBuildManifest } from '../math/mathBuildManifest';
+import { readMathBuildManifestDigest } from '../math/mathBuildManifest';
 import { bindLeanPackages } from '../math/leanDiagnostics';
 import {
   MATH_PROOF_ENVIRONMENT_ENV,
@@ -631,9 +631,14 @@ export async function seedSingleSolverContinuation(options: ContinuationSeedOpti
       throw new Error('math_research_skill_changed');
     pinSolverResearchSkill(state.problem, state.worktree, skill);
     const buildFile = fs.realpathSync(options.buildManifest);
-    readMathBuildManifest(buildFile, options.root, path.join(options.root, 'out', 'main'));
-    if (mathDigest(readMathFile(buildFile).bytes) !== state.buildDigest)
-      throw new Error('math_continuation_seed_build_changed');
+    const buildDigest = readMathBuildManifestDigest(
+      buildFile,
+      options.root,
+      path.join(options.root, 'out', 'main'),
+      undefined,
+      options.buildScope ?? 'source',
+    );
+    if (buildDigest !== state.buildDigest) throw new Error('math_continuation_seed_build_changed');
     let source: SingleSource;
     if (seeded) {
       assertMathCanonicalPath(sourceFile);
@@ -744,7 +749,7 @@ export async function seedSingleSolverContinuation(options: ContinuationSeedOpti
       if (options.deferChecks && source.declarations.length) {
         report.stage = 'awaiting-checks';
         saveReport();
-        options.onSeeded?.(state, []);
+        options.onSeeded?.(state, snapshot);
         return report;
       }
       if (source.declarations.length) {
@@ -752,37 +757,34 @@ export async function seedSingleSolverContinuation(options: ContinuationSeedOpti
         assertMathCanonicalPath(environmentFile);
         if ((fs.lstatSync(environmentFile).mode & 0o777) !== 0o400)
           throw new Error('math_continuation_seed_environment_not_frozen');
-        const staticEnv = {
-          ...(options.preparedEnvironment ??
-            resolveMathematicsRuntimeEnvironment({ DEEPSCIENTIST_MATH_ENV_FILE: environmentFile })),
-        };
-        if (!options.preparedEnvironment) {
-          delete staticEnv[MATH_PROOF_ENVIRONMENT_ENV];
-          delete staticEnv[MATH_PROOF_ENVIRONMENT_SANDBOX_ENV];
-        }
-        const project = path.join(state.worktree, state.problem.projectRelative),
-          packages = resolveMathematicsLakePackagesCache(project, staticEnv);
-        if (packages) bindLeanPackages(project, packages);
-        else {
-          const manifestFile = path.join(project, 'lake-manifest.json');
-          const manifest = fs.existsSync(manifestFile)
-            ? (readMathJson(manifestFile) as { packages?: unknown })
-            : undefined;
-          if (Array.isArray(manifest?.packages) && manifest.packages.length)
-            throw new Error('math_lake_packages_unavailable');
-        }
         const timeoutMs = options.timeoutMs ?? Infinity;
-        if (packages && !options.preparedEnvironment)
-          proofEnvironment = await prepareMathProofEnvironment(project, packages, {
-            env: staticEnv,
-            signal: lease.signal,
-            deadlineAt: Number.isFinite(timeoutMs) ? Date.now() + timeoutMs : undefined,
-            cacheRoot: DEFAULT_MATH_PROOF_ENVIRONMENT_CACHE_ROOT,
-            onProgress: phase => emit('continuation_seed_proof_environment', { phase }),
-          });
-        const env = proofEnvironment
-          ? { ...staticEnv, [MATH_PROOF_ENVIRONMENT_ENV]: proofEnvironment.environmentValue }
-          : staticEnv;
+        let env = options.preparedEnvironment;
+        if (!env) {
+          // The standalone seed command opens its own environment from the frozen run.
+          env = resolveMathematicsRuntimeEnvironment({ DEEPSCIENTIST_MATH_ENV_FILE: environmentFile });
+          delete env[MATH_PROOF_ENVIRONMENT_ENV];
+          delete env[MATH_PROOF_ENVIRONMENT_SANDBOX_ENV];
+          const project = path.join(state.worktree, state.problem.projectRelative);
+          const packages = resolveMathematicsLakePackagesCache(project, env);
+          if (packages) {
+            bindLeanPackages(project, packages);
+            proofEnvironment = await prepareMathProofEnvironment(project, packages, {
+              env,
+              signal: lease.signal,
+              deadlineAt: Number.isFinite(timeoutMs) ? Date.now() + timeoutMs : undefined,
+              cacheRoot: DEFAULT_MATH_PROOF_ENVIRONMENT_CACHE_ROOT,
+              onProgress: phase => emit('continuation_seed_proof_environment', { phase }),
+            });
+            env = { ...env, [MATH_PROOF_ENVIRONMENT_ENV]: proofEnvironment.environmentValue };
+          } else {
+            const manifestFile = path.join(project, 'lake-manifest.json');
+            const manifest = fs.existsSync(manifestFile)
+              ? (readMathJson(manifestFile) as { packages?: unknown })
+              : undefined;
+            if (Array.isArray(manifest?.packages) && manifest.packages.length)
+              throw new Error('math_lake_packages_unavailable');
+          }
+        }
         report.stage = 'checking';
         saveReport();
         const assertWriterStopped = () => {
@@ -859,7 +861,7 @@ export async function seedSingleSolverContinuation(options: ContinuationSeedOpti
       saveReport();
       delete state.pendingContinuationSource;
       writeSolverRunState(stateFile, state);
-      options.onSeeded?.(state, []);
+      options.onSeeded?.(state, snapshot);
       return report;
     } catch (error) {
       report.stage = 'interrupted';

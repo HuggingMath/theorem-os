@@ -30,7 +30,7 @@ import { researchSkillIdentity } from '../src/solver/researchSkill';
 const host = vi.hoisted(() => ({ verify: vi.fn(), build: vi.fn() }));
 vi.mock('../src/math/mathBuildManifest', async original => ({
   ...(await original<typeof import('../src/math/mathBuildManifest')>()),
-  readMathBuildManifest: host.build,
+  readMathBuildManifestDigest: host.build,
 }));
 vi.mock('../src/math/verifier', async original => ({
   ...(await original<typeof import('../src/math/verifier')>()),
@@ -267,7 +267,7 @@ function fixture(keyword = 'lemma', localPackages = false, bare = false) {
 }
 
 beforeEach(() => {
-  host.build.mockReset();
+  host.build.mockReset().mockImplementation((file: string) => mathDigest(fs.readFileSync(file)));
   host.verify
     .mockReset()
     .mockImplementation((request: MathematicsVerifierBatchRequest) =>
@@ -397,7 +397,7 @@ describe('single researcher continuation', () => {
           'Alternate revision',
         ]);
         if (packageLayout === 'packed') git(pkg, ['pack-refs', '--all', '--prune']);
-        expect(() => execFileSync(cli, args, { env, stdio: 'pipe' })).toThrow(/package entry/u);
+        expect(() => execFileSync(cli, args, { env, stdio: 'pipe' })).toThrow(/math_lake_packages_unavailable/u);
         expect(fs.existsSync(path.join(f.directory, 'continuation-single-source.json'))).toBe(false);
         git(pkg, ['update-ref', 'HEAD', pinned]);
         if (packageLayout === 'packed') {
@@ -409,7 +409,7 @@ describe('single researcher continuation', () => {
       const trustedCache = path.join(f.directory, 'trusted-cache');
       if (packageLayout === 'trusted') {
         fs.renameSync(localCache, trustedCache);
-        expect(() => execFileSync(cli, args, { env, stdio: 'pipe' })).toThrow(/package entry/u);
+        expect(() => execFileSync(cli, args, { env, stdio: 'pipe' })).toThrow(/math_lake_packages_unavailable/u);
         expect(fs.existsSync(path.join(f.directory, 'continuation-single-source.json'))).toBe(false);
       }
       fs.chmodSync(envFile, 0o600);

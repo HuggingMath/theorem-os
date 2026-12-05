@@ -8,12 +8,11 @@ import { classifyWebError, classifyWebResult } from './failure';
 import { getLeanTaskEnvironment, type LeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
 import { PANTOGRAPH_DIGEST_ENV, PANTOGRAPH_MANIFEST_ENV } from '../../src/math/pantographSession';
 import { mathDigest, readMathJson, readMathText } from '../../src/math/mathRuntimeIo';
-import { readMathBuildManifest } from '../../src/math/mathBuildManifest';
+import { assertMathBuildAgentTools, readMathBuildManifest } from '../../src/math/mathBuildManifest';
 import { isMathPathWithin } from '../../src/math/paths';
 import { sub2apiModelCatalog } from '../../src/runtime/sub2api';
 import { configurableRuntimeModules, type RuntimeSolverModules } from '../../src/solver/modules/runtime';
 import { solverModuleConfiguration } from '../../src/solver/modules/moduleIdentity';
-import { researchWorkers } from '../../src/solver/modules/organization';
 import { readSolverProblem } from '../../src/solver/problem';
 import { runSolver } from '../../src/solver/run';
 import { readKnowledgeCatalog } from '../../src/solver/theoremKnowledgeStore';
@@ -40,11 +39,10 @@ import { webHarnessResearchError } from './harness';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 type WebWorkerState = {
   worktree: string;
-  workers?: { id: string; worktree: string }[];
   check?: { passed: boolean; verification?: { status?: string; results?: Record<string, unknown>[] } };
 };
 
-function readCandidateSource(directory: string, file: string): { source: string; modifiedAt: number } | undefined {
+function readCandidateSource(directory: string, file: string): string | undefined {
   let descriptor: number | undefined;
   try {
     if (!file.startsWith(directory + path.sep)) return;
@@ -85,10 +83,7 @@ function readCandidateSource(directory: string, file: string): { source: string;
       openedPath() !== file
     )
       return;
-    return {
-      source: new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, bytes)),
-      modifiedAt: after.mtimeMs,
-    };
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, bytes));
   } catch {
     return undefined;
   } finally {
@@ -99,33 +94,27 @@ function readCandidateSource(directory: string, file: string): { source: string;
 export function createWebArtifactSampler(options: {
   directory: string;
   output: string;
-  workers: number;
   source: string;
   apiKey: string;
   onArtifact(artifact: WebArtifact): void;
 }) {
   const directory = fs.realpathSync(options.directory);
-  const workers = researchWorkers(path.join(options.output + '.runtime', 'worktree'), [], options.workers);
-  const previous = new Map(workers.map(worker => [worker.id, options.source]));
+  const file = path.join(`${options.output}.runtime`, 'worktree', 'generated/problem/Submission.lean');
   let lastSource = options.source;
-  return () => {
-    let latest: { workerId: string; source: string; modifiedAt: number } | undefined;
-    for (const worker of workers) {
-      const candidate = readCandidateSource(directory, path.join(worker.worktree, 'generated/problem/Submission.lean'));
-      if (!candidate || candidate.source === previous.get(worker.id)) continue;
-      previous.set(worker.id, candidate.source);
-      if (!latest || candidate.modifiedAt >= latest.modifiedAt) latest = { ...candidate, workerId: worker.id };
-    }
-    if (!latest || latest.source === lastSource) return;
-    const source = options.apiKey ? latest.source.replaceAll(options.apiKey, '[REDACTED]') : latest.source;
-    if (Buffer.byteLength(source) > webArtifactMaxBytes) return;
-    lastSource = latest.source;
-    options.onArtifact({
-      source,
-      workerId: latest.workerId,
-      capturedAt: new Date().toISOString(),
-      status: 'candidate',
-    });
+  let latest: WebArtifact | undefined;
+  return {
+    get latest() {
+      return latest;
+    },
+    sample() {
+      const candidate = readCandidateSource(directory, file);
+      if (candidate === undefined || candidate === lastSource) return;
+      const source = options.apiKey ? candidate.replaceAll(options.apiKey, '[REDACTED]') : candidate;
+      if (Buffer.byteLength(source) > webArtifactMaxBytes) return;
+      lastSource = candidate;
+      latest = { source, workerId: 'solver', capturedAt: new Date().toISOString(), status: 'candidate' };
+      options.onArtifact(latest);
+    },
   };
 }
 
@@ -133,18 +122,13 @@ export function readWebResultProof(options: {
   directory: string;
   workspace: string;
   status: unknown;
-  winningWorker: unknown;
   state?: WebWorkerState;
   artifact?: WebArtifact;
 }): string {
   const accepted = options.status === 'evaluated_passed';
-  const selected = typeof options.winningWorker === 'string' && options.winningWorker.length > 0;
-  // A parallel attempt can finish before any winner exists while another worker has useful live source.
-  if (!accepted && !selected && !options.state?.check?.passed && options.artifact) return options.artifact.source;
+  if (!accepted && !options.state?.check?.passed && options.artifact) return options.artifact.source;
   if (!options.state) return '';
-  const tree = accepted
-    ? options.workspace
-    : (options.state.workers?.find(worker => worker.id === options.winningWorker)?.worktree ?? options.state.worktree);
+  const tree = accepted ? options.workspace : options.state.worktree;
   const file = path.resolve(tree, 'generated/problem/Submission.lean');
   if (file.startsWith(options.directory + path.sep)) {
     try {
@@ -329,9 +313,7 @@ export function webSolverModules(
                 tool: isolation?.tools ?? path.join(root, 'bin/math.ts'),
                 apiKey: request.input.apiKey,
                 solverRunId: actions.solverRunId?.(),
-                ...(options.nativeAgentControl && {
-                  nativeRole: options.nativeAgentControl.initialInput ? ('member' as const) : ('lead' as const),
-                }),
+                ...(options.sharedProofTeam && { nativeRole: 'lead' as const }),
               }
             : undefined;
         // Native item ids are scoped to one session; a restarted session may number its own.
@@ -349,20 +331,6 @@ export function webSolverModules(
         return base.M1.open({
           ...options,
           ...(isolation ? { hiddenRoots: [...(options.hiddenRoots ?? []), ...isolation.hiddenRoots] } : {}),
-          ...(isolation && options.leanHealthCheck
-            ? {
-                leanHealthCheck: {
-                  executable: isNativeToolBundle(isolation.tools)
-                    ? isolation.tools
-                    : options.leanHealthCheck.executable,
-                  arguments: [
-                    ...(isNativeToolBundle(isolation.tools) ? [] : [isolation.tools]),
-                    'check-lean',
-                    ...options.leanHealthCheck.arguments.slice(1),
-                  ],
-                },
-              }
-            : {}),
           environment: { ...options.environment, THEOREMOS_PROVIDER_API_KEY: request.input.apiKey },
           ...(context
             ? {
@@ -402,6 +370,22 @@ export function webSolverModules(
       },
     },
   };
+}
+
+/** Rejections before result publication must reach the worker's error handler. */
+export async function runWebProofSolver(
+  args: string[],
+  solverRoot: string,
+  modules?: RuntimeSolverModules,
+  signal?: AbortSignal,
+): Promise<void> {
+  let rejection: string | undefined;
+  await runSolver(args, solverRoot, modules, signal, {
+    onRejected: reason => {
+      rejection = reason;
+    },
+  });
+  if (rejection !== undefined) throw new Error(rejection);
 }
 
 async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>, controlledStdin: boolean) {
@@ -463,9 +447,17 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
   }
   const workspaceRoot = process.env.THEOREMOS_WORKER_ROOT || '/work';
   const directory = fs.mkdtempSync(path.join(workspaceRoot, 'run-'));
+  const activeRunFile = path.join(workspaceRoot, 'active-run.json');
+  const activateRound = (
+    output: string,
+    libraryRestart?: Parameters<typeof writeWebActiveRun>[0]['libraryRestart'],
+  ) => {
+    const active = { webRunId: request.id, directory, output, libraryRestart };
+    writeWebActiveRun(active, activeRunFile);
+    return createWebWorkerBridge({ ...active, apiKey: key, onMessage: send });
+  };
   let output = path.join(directory, 'result.json');
-  writeWebActiveRun({ webRunId: request.id, directory, output }, path.join(workspaceRoot, 'active-run.json'));
-  let bridge = createWebWorkerBridge({ webRunId: request.id, directory, output, apiKey: key, onMessage: send });
+  let bridge = activateRound(output);
   const profile = path.join(directory, 'codex');
   prepareWebProviderProfile(profile, request);
   fs.mkdirSync(process.env.HOME || '/work/home', { recursive: true, mode: 0o700 });
@@ -474,25 +466,23 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
   process.env.DEEPSCIENTIST_MATH_ENV_FILE = path.join(directory, 'math.env');
   fs.writeFileSync(process.env.DEEPSCIENTIST_MATH_ENV_FILE, '', { mode: 0o400, flag: 'wx' });
   const originalLog = console.log;
-  let sampleArtifact: (() => void) | undefined;
+  let artifactSampler: ReturnType<typeof createWebArtifactSampler> | undefined;
   let observationTimer: ReturnType<typeof setInterval> | undefined;
   let capturePending: Promise<unknown> | undefined;
-  const capture = (final = false) =>
-    (capturePending ??= bridge
+  const capture = async (final = false) => {
+    if (final) await capturePending;
+    const stateFile = `${output}.runtime/state.json`;
+    return (capturePending ??= bridge
       .capture({ includeCatalog: final, force: final })
       .catch(error => {
         // The marker exists during preparation, before the first solver checkpoint is available.
-        if (
-          fs.existsSync(`${output}.runtime/state.json`) &&
-          error instanceof Error &&
-          error.message !== 'math_runtime_lease_busy'
-        )
+        if (fs.existsSync(stateFile) && error instanceof Error && error.message !== 'math_runtime_lease_busy')
           send({ type: 'progress', event: 'observation_unavailable', message: `研究观察暂不可用：${error.message}。` });
       })
       .finally(() => {
         capturePending = undefined;
       }));
-  let latestArtifact: WebArtifact | undefined;
+  };
   let solverRunId: string | undefined;
   const forwardProgress = createWebProgressForwarder(send);
   console.log = (...args: unknown[]) => {
@@ -505,7 +495,7 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
           if (
             ['turn_checkpoint', 'proof_check_started', 'candidate_selected', 'evaluation_started'].includes(event.event)
           )
-            sampleArtifact?.();
+            artifactSampler?.sample();
         } catch {
           /* Unstructured runtime output stays private to this disposable container. */
         }
@@ -519,7 +509,7 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
     const receipt = prepareWebProblem(directory, request);
     const buildFile = process.env.THEOREMOS_WORKER_BUILD || '/opt/theoremos-build.json';
     const buildIndex = readMathJson(buildFile) as { buildManifestRef: string };
-    readMathBuildManifest(buildIndex.buildManifestRef, root, path.join(root, 'out/main'));
+    const build = readMathBuildManifest(buildIndex.buildManifestRef, root, path.join(root, 'out/main'), 'source');
     const taskFile = receipt.taskFile;
     const knowledgeFile = freezeWebKnowledge(directory, request.knowledgeCatalog);
     const expertCardArguments = webExpertCardArguments(directory, request);
@@ -535,7 +525,7 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
         receiptFile: receipt.activeProblemPath,
       });
     observationTimer = setInterval(() => {
-      sampleArtifact?.();
+      artifactSampler?.sample();
       void capture();
     }, 1_500);
     const buildState = path.dirname(path.dirname(path.dirname(buildIndex.buildManifestRef)));
@@ -543,19 +533,24 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
     // Without the bundle the shells would need the application itself, so the run stops rather than expose it.
     if (!fs.existsSync(tools) || isMathPathWithin(root, fs.realpathSync(tools)))
       throw new Error('math_agent_tools_unavailable');
+    // Native deployments can supply their own dispatcher. The packaged TypeScript copy is bound to this build.
+    if (!isNativeToolBundle(tools)) {
+      if ('agentTools' in build && path.basename(tools) !== 'math.mjs') throw new Error('math_agent_tools_unavailable');
+      assertMathBuildAgentTools(build, path.dirname(path.resolve(tools)));
+    }
     const modules = webSolverModules(
       request,
       {
         sink: action => send({ type: 'action', action }),
         solverRunId: () => solverRunId,
-        // The application, its build state (…/builds/<id>/manifest.json) and this run's directory: the other Agents' worktrees,
-        // the Codex profile and the solver's state. An Agent's own worktree inside the run directory is shown relative.
+        // Keep the application, build state, Codex profile and solver state private.
+        // The proof workspace inside the run directory is shown relative.
         hidden: [
           root,
           buildState,
           buildFile,
           directory,
-          path.join(workspaceRoot, 'active-run.json'),
+          activeRunFile,
           ...(journalDirectory ? [journalDirectory] : []),
         ],
       },
@@ -570,28 +565,17 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
       libraryCatalog: webAgentLibraryAccess(environment.id),
       run: async round => {
         watchdog.signal.throwIfAborted();
-        output = round.output;
-        solverRunId = undefined;
-        const active = {
-          webRunId: request.id,
+        if (round.previousSolverRunId) {
+          output = round.output;
+          solverRunId = undefined;
+          bridge = activateRound(output, { previousSolverRunId: round.previousSolverRunId, round: round.round });
+        }
+        artifactSampler = createWebArtifactSampler({
           directory,
           output,
-          ...(round.previousSolverRunId
-            ? { libraryRestart: { previousSolverRunId: round.previousSolverRunId, round: round.round } }
-            : {}),
-        };
-        writeWebActiveRun(active, path.join(workspaceRoot, 'active-run.json'));
-        bridge = createWebWorkerBridge({ ...active, apiKey: key, onMessage: send });
-        sampleArtifact = createWebArtifactSampler({
-          directory,
-          output,
-          workers: request.input.workers,
           source: request.input.source,
           apiKey: key,
-          onArtifact: artifact => {
-            latestArtifact = artifact;
-            send({ type: 'artifact', artifact });
-          },
+          onArtifact: artifact => send({ type: 'artifact', artifact }),
         });
         if (round.round)
           send({
@@ -599,7 +583,7 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
             event: 'library_continuation_started',
             message: `已装入请求的库依赖，保留原题与研究材料，开始第 ${round.round + 1} 轮。`,
           });
-        await runSolver(
+        await runWebProofSolver(
           [
             '--workspace',
             round.seed.workspaceRoot,
@@ -657,13 +641,12 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
           modules,
           watchdog.signal,
         );
-        sampleArtifact();
-        await capturePending;
+        artifactSampler.sample();
         await capture(true);
       },
     });
     clearInterval(observationTimer);
-    const raw = completed.raw;
+    const { raw, state } = completed;
     const report = Object.fromEntries(
       [
         'schema',
@@ -702,40 +685,33 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
       dependencyDigest: environment.dependencyDigest,
       ...(environment.mathlibRevision ? { mathlibRevision: environment.mathlibRevision } : {}),
     };
-    const stateFile = `${output}.runtime/state.json`;
-    const state = fs.existsSync(stateFile) ? (readMathJson(stateFile) as WebWorkerState) : undefined;
-    if (state) {
-      if (state.check)
-        report.candidateCheck = {
-          passed: state.check.passed,
-          status: state.check.verification?.status,
-          results: state.check.verification?.results?.slice(0, 64).map(result =>
-            Object.fromEntries(
-              ['theoremName', 'status', 'sorryCount', 'admitCount', 'error', 'stdoutPreview', 'stderrPreview']
-                .filter(field => Object.hasOwn(result, field))
-                .map(field => [
-                  field,
-                  typeof result[field] !== 'string'
-                    ? result[field]
-                    : (field.endsWith('Preview') ? withoutCheckMarkers(result[field]) : result[field]).slice(0, 2_000),
-                ])
-                .filter(([, value]) => value !== ''),
-            ),
+    if (state?.check)
+      report.candidateCheck = {
+        passed: state.check.passed,
+        status: state.check.verification?.status,
+        results: state.check.verification?.results?.slice(0, 64).map(result =>
+          Object.fromEntries(
+            ['theoremName', 'status', 'sorryCount', 'admitCount', 'error', 'stdoutPreview', 'stderrPreview']
+              .filter(field => Object.hasOwn(result, field))
+              .map(field => {
+                const value: unknown = result[field as keyof typeof result];
+                if (typeof value !== 'string') return [field, value];
+                return [field, (field.endsWith('Preview') ? withoutCheckMarkers(value) : value).slice(0, 2_000)];
+              })
+              .filter(([, value]) => value !== ''),
           ),
-        };
-    }
+        ),
+      };
     const proof = readWebResultProof({
       directory,
       workspace: completed.seed.workspaceRoot,
       status: raw.status,
-      winningWorker: raw.winningWorker,
       state,
-      artifact: latestArtifact,
+      artifact: artifactSampler?.latest,
     });
     send({ type: 'result', result: { status: String(raw.status || 'runtime_error'), proof, report } });
   } catch (error) {
     clearInterval(observationTimer);
-    await capturePending;
     await capture(true);
     send({
       type: 'error',

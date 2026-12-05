@@ -50,8 +50,8 @@ export const errors: Record<string, string> = {
   '原生团队由一名 Lead 自主派工，不能与宿主协作或自定义模块方案一起使用。':
     'The Lead coordinates the native team. Host collaboration and custom module plans are unavailable with native teams.',
   '此研究安排不支持计划审批。': 'This research mode does not support plan approval.',
-  '当前运行镜像未安装支持原生团队与路线审批的 worker，请更新运行镜像。':
-    'Update the worker image to support native teams and route approval.',
+  '当前运行镜像不支持共享工作区团队与路线审批，请更新运行镜像。':
+    'Update the worker image to support teams sharing one workspace and route approval.',
   '这次运行的 Codex 模型服务已不在配置中。': 'This run’s Codex model provider is no longer configured.',
   '旧协作任务请使用对应的历史版本继续。新建多人研究使用 Codex 原生团队。':
     'Continue old collaboration runs from the matching historical release. New multi-agent runs use Codex native teams.',
@@ -276,9 +276,6 @@ export const errors: Record<string, string> = {
   '排队中或运行中的任务不能删除，请先取消或等待结束。':
     'A queued or running task cannot be deleted; cancel it or wait for it to finish.',
   '运行尚未结束，且结果尚未生成。': 'The run has not finished and has no result yet.',
-  '接口不存在。': 'Endpoint not found.',
-  '验证码格式无效。': 'Invalid verification code format.',
-  '账号状态已变更，请重新读取。': 'The account status changed. Reload and try again.',
   '知识查询或分页参数无效。': 'Invalid knowledge query or paging parameters.',
   '服务暂时不可用。': 'The service is temporarily unavailable.',
   '服务已重启；保留最后观测与已有证据。本次运行未恢复执行。':

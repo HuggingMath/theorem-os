@@ -6,6 +6,7 @@ import { webDefaults } from '../apps/web/config';
 import { prepareWebProblem } from '../apps/web/formalizationSeed';
 import { runWebLibraryResearch } from '../apps/web/libraryResearch';
 import type { WorkerInput } from '../apps/web/shared';
+import { runWebProofSolver } from '../apps/web/worker';
 import { LIBRARY_PACK_SCHEMA } from '../src/math/libraryPacks';
 import { readLeanTaskReceipt } from '../src/math/leanTask';
 import { readMathJson } from '../src/math/mathRuntimeIo';
@@ -14,12 +15,14 @@ import { agentLibrary } from '../src/solver/libraryAccess';
 import { writeLibraryCatalog } from '../src/solver/libraryCatalog';
 import { knowledgeReferenceCoverage } from '../src/solver/knowledgeUsage';
 import { directSolverModules } from '../src/solver/modules';
-import { runSolver } from '../src/solver/run';
 import { newestLeanBinary } from './helpers/lean';
 
 // This test exercises real preparation, M2 checks, references and independent S3 acceptance.
 // The build identity gate is checked by the separate headless build; no model or provider is contacted here.
-vi.mock('../src/math/mathBuildManifest', () => ({ readMathBuildManifest: vi.fn() }));
+vi.mock('../src/math/mathBuildManifest', async () => ({
+  readMathBuildManifest: vi.fn(),
+  readMathBuildManifestDigest: (await import('./helpers/buildManifest')).fixtureBuildDigest,
+}));
 const lean = newestLeanBinary();
 const roots: string[] = [];
 afterEach(() => {
@@ -123,7 +126,7 @@ describe('native Lean library request and Web continuation', () => {
         output: path.join(directory, 'result.json'),
         libraryCatalog: catalog,
         run: async round => {
-          const exit = await runSolver(
+          await runWebProofSolver(
             [
               '--workspace',
               round.seed.workspaceRoot,
@@ -159,9 +162,8 @@ describe('native Lean library request and Web continuation', () => {
           );
           const raw = readMathJson(round.output) as Record<string, unknown>;
           statuses.push(raw.status);
-          expect(exit, JSON.stringify(raw)).toBe(round.round ? 0 : 1);
           if (!round.round)
-            expect(raw).toMatchObject({
+            expect(raw, JSON.stringify(raw)).toMatchObject({
               status: 'library_requested',
               turns: 1,
               solveWallMs: expect.any(Number),

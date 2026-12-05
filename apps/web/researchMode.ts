@@ -6,7 +6,7 @@ export const nativeTeamCapacitySchema = z.number().int().min(MIN_TEAM_AGENTS).ma
 export const nativeTeamPreferencesSchema = z.array(z.string().trim().min(1).max(100)).max(256);
 export const webPortfolioSecondsSchema = z.number().int().min(1).max(86_400);
 
-/** Team preset for Web callers. Capacity counts the Lead and its isolated members. */
+/** Team preset for Web callers. Capacity counts the Lead and all members. */
 export function webAgentTeamPreset(
   capacity = DEFAULT_TEAM_AGENTS,
 ): Pick<WebRunInput, 'researchMode' | 'workers' | 'coordination' | 'nativeTeamCapacity'> {
@@ -44,9 +44,10 @@ export function webResearchModeError(
     | 'portfolioExploration'
     | 'portfolioSeconds'
   >,
+  canDefaultToNativeTeam = false,
 ): string | undefined {
   if (requestsRetiredPortfolio(input)) return retiredPortfolioMessage;
-  if (input.nativeTeamPreferredProfiles?.length && input.nativeTeamCapacity === undefined)
+  if (input.nativeTeamPreferredProfiles?.length && input.nativeTeamCapacity === undefined && !canDefaultToNativeTeam)
     return '角色偏好仅适用于 Codex 原生团队。';
   if (input.nativeTeamCapacity !== undefined) {
     if (!nativeTeamCapacitySchema.safeParse(input.nativeTeamCapacity).success)
